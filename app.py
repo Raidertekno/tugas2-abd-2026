@@ -1,14 +1,32 @@
+
+"""
+LINKEDIN JOB MARKET INTELLIGENCE
+Professional Dark Dashboard
+Big Data Analytics Project
+"""
+
+from datetime import date, datetime
 from pathlib import Path
+from html import escape
 import threading
 
 import duckdb
 import plotly.express as px
 import streamlit as st
 
+from src import queries
 
-# ==========================================
-# CONFIGURATION
-# ==========================================
+
+# ============================================================
+# 1. PAGE CONFIGURATION
+# ============================================================
+
+st.set_page_config(
+    page_title="LinkedIn Job Market Analytics",
+    page_icon="📊",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data" / "processed"
@@ -16,508 +34,1569 @@ DATA_DIR = ROOT / "data" / "processed"
 POSTINGS_FILE = DATA_DIR / "linkedin_job_postings_cleaned.parquet"
 SKILLS_FILE = DATA_DIR / "job_skills_cleaned.parquet"
 
-st.set_page_config(
-    page_title="Job Market Analytics",
-    page_icon="📊",
-    layout="wide"
-)
+PRIMARY = "#4C8DFF"
+SECONDARY = "#2FB7A3"
+
+PALETTE = [
+    "#4C8DFF",
+    "#2FB7A3",
+    "#A78BFA",
+    "#D6A84B",
+    "#E07A7A",
+]
 
 
-# ==========================================
-# CHECK DATA FILES
-# ==========================================
+# ============================================================
+# 2. PROFESSIONAL DARK MODE
+# ============================================================
 
-required_files = [POSTINGS_FILE, SKILLS_FILE]
-missing_files = [str(path) for path in required_files if not path.exists()]
+st.markdown("""
+<style>
+
+:root {
+    --background: #0D1117;
+    --surface: #151E2B;
+    --surface-light: #1B2636;
+    --border: #2B394D;
+    --text: #E6EDF5;
+    --muted: #91A0B4;
+    --primary: #4C8DFF;
+    --secondary: #2FB7A3;
+}
+
+/* MAIN BACKGROUND */
+
+.stApp,
+[data-testid="stAppViewContainer"] {
+    background: var(--background);
+    color: var(--text);
+}
+
+[data-testid="stHeader"] {
+    background: rgba(13,17,23,0.96);
+}
+
+.block-container {
+    max-width: 1500px;
+    padding-top: 2rem;
+    padding-bottom: 3rem;
+}
+
+/* SIDEBAR */
+
+[data-testid="stSidebar"] {
+    background: #111823;
+    border-right: 1px solid var(--border);
+}
+
+[data-testid="stSidebar"] > div:first-child {
+    padding-top: 1.5rem;
+}
+
+[data-testid="stSidebar"] p,
+[data-testid="stSidebar"] label {
+    color: #C5D0DE !important;
+}
+
+/* TYPOGRAPHY */
+
+h1, h2, h3, h4 {
+    color: #F0F4F9 !important;
+    font-weight: 650 !important;
+    letter-spacing: -0.4px;
+}
+
+p, li {
+    color: #D0D9E5;
+}
+
+[data-testid="stCaptionContainer"] p {
+    color: var(--muted) !important;
+}
+
+/* HERO HEADER */
+
+.hero {
+    background: linear-gradient(
+        115deg,
+        #172337 0%,
+        #1B2B42 65%,
+        #183A3C 100%
+    );
+
+    border: 1px solid #35465D;
+    border-radius: 12px;
+
+    padding: 32px 36px;
+    margin-bottom: 22px;
+
+    box-shadow:
+        0 5px 10px rgba(0,0,0,0.20),
+        0 15px 30px rgba(0,0,0,0.16);
+}
+
+.hero-label {
+    color: #91B6FA;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.7px;
+    text-transform: uppercase;
+    margin-bottom: 12px;
+}
+
+.hero-title {
+    color: #FFFFFF;
+    font-size: 30px;
+    font-weight: 700;
+    margin-bottom: 10px;
+    letter-spacing: -0.8px;
+}
+
+.hero-description {
+    color: #B9C7D9;
+    font-size: 14px;
+    margin: 0;
+    line-height: 1.7;
+}
+
+/* KPI CARDS */
+
+.metric-card {
+    background: linear-gradient(
+        145deg,
+        #1B2636,
+        #151E2B
+    );
+
+    border: 1px solid #303E51;
+    border-radius: 11px;
+
+    padding: 20px 17px;
+    min-height: 118px;
+
+    box-shadow:
+        0 3px 5px rgba(0,0,0,0.22),
+        0 8px 15px rgba(0,0,0,0.15),
+        inset 0 1px 0 rgba(255,255,255,0.035);
+
+    transition:
+        transform 0.2s ease,
+        box-shadow 0.2s ease;
+}
+
+.metric-card:hover {
+    transform: translateY(-3px);
+
+    box-shadow:
+        0 5px 9px rgba(0,0,0,0.25),
+        0 15px 24px rgba(0,0,0,0.22);
+}
+
+.metric-label {
+    color: #A3B0C1;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.6px;
+    margin-bottom: 12px;
+}
+
+.metric-value {
+    color: #F1F5F9;
+    font-size: 25px;
+    font-weight: 700;
+    letter-spacing: -0.7px;
+}
+
+.metric-detail {
+    color: #788BA3;
+    font-size: 11px;
+    margin-top: 7px;
+}
+
+/* ANALYTICS PANELS */
+
+[data-testid="stVerticalBlockBorderWrapper"] {
+    background: #151E2B;
+    border: 1px solid #2B394D !important;
+    border-radius: 11px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.12);
+}
+
+/* INPUTS */
+
+[data-baseweb="select"] > div {
+    background: #182333 !important;
+    border-color: #34445A !important;
+    color: #E6EDF5 !important;
+}
+
+[data-baseweb="select"] span {
+    color: #E6EDF5 !important;
+}
+
+[data-testid="stDateInput"] input {
+    background: #182333 !important;
+    color: #E6EDF5 !important;
+    border-color: #34445A !important;
+}
+
+/* BUTTONS */
+
+.stButton button {
+    background: #1C2A3D;
+    color: #DDE7F3;
+    border: 1px solid #34465E;
+    border-radius: 7px;
+    font-weight: 600;
+}
+
+.stButton button:hover {
+    background: #263A54;
+    border-color: #4C8DFF;
+    color: #FFFFFF;
+}
+
+/* TABLES */
+
+[data-testid="stDataFrame"] {
+    border: 1px solid #2B394D;
+    border-radius: 9px;
+    overflow: hidden;
+}
+
+/* NAVIGATION */
+
+[data-testid="stRadio"] label {
+    color: #CFD8E5 !important;
+    font-weight: 500;
+}
+
+/* DIVIDER */
+
+hr {
+    border-color: #2B3647 !important;
+}
+
+/* FOOTER */
+
+.footer {
+    text-align: center;
+    color: #718096;
+    font-size: 11px;
+    padding: 15px 0;
+    line-height: 1.8;
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 768px) {
+    .hero {
+        padding: 22px;
+    }
+
+    .hero-title {
+        font-size: 23px;
+    }
+
+    .metric-value {
+        font-size: 21px;
+    }
+}
+
+</style>
+""", unsafe_allow_html=True)
+
+
+# ============================================================
+# 3. DATABASE CONNECTION
+# ============================================================
+
+missing_files = [
+    str(path)
+    for path in [POSTINGS_FILE, SKILLS_FILE]
+    if not path.exists()
+]
 
 if missing_files:
-    st.error("Dataset tidak ditemukan. Periksa lokasi file berikut:")
-    for path in missing_files:
-        st.write(path)
+
+    st.error("Dataset Parquet tidak ditemukan.")
+
+    for file in missing_files:
+        st.code(file)
+
     st.stop()
 
 
-# ==========================================
-# DUCKDB CONNECTION
-# ==========================================
+@st.cache_resource(show_spinner="Connecting to DuckDB...")
+def get_connection(postings_path, skills_path):
 
-@st.cache_resource(show_spinner="Mempersiapkan koneksi DuckDB...")
-def get_connection(postings_path: str, skills_path: str):
-    """
-    Membuat koneksi DuckDB in-memory dan dua VIEW Parquet.
-    Koneksi serta lock digunakan bersama pada sesi Streamlit.
-    """
+    con = duckdb.connect(":memory:")
 
-    connection = duckdb.connect(database=":memory:")
-    connection.execute("SET preserve_insertion_order = false")
+    con.execute("SET preserve_insertion_order = false")
 
-    p_path = Path(postings_path).resolve().as_posix().replace("'", "''")
-    s_path = Path(skills_path).resolve().as_posix().replace("'", "''")
+    postings_path = (
+        Path(postings_path)
+        .resolve()
+        .as_posix()
+        .replace("'", "''")
+    )
 
-    connection.execute(f"""
-        CREATE OR REPLACE VIEW job_postings AS
+    skills_path = (
+        Path(skills_path)
+        .resolve()
+        .as_posix()
+        .replace("'", "''")
+    )
+
+    con.execute(f"""
+        CREATE VIEW job_postings AS
         SELECT *
-        FROM read_parquet('{p_path}')
+        FROM read_parquet('{postings_path}')
     """)
 
-    connection.execute(f"""
-        CREATE OR REPLACE VIEW job_skills AS
+    con.execute(f"""
+        CREATE VIEW job_skills AS
         SELECT *
-        FROM read_parquet('{s_path}')
+        FROM read_parquet('{skills_path}')
     """)
 
-    connection_lock = threading.RLock()
-    return connection, connection_lock
+    return con, threading.RLock()
 
 
 try:
+
     con, db_lock = get_connection(
         str(POSTINGS_FILE),
         str(SKILLS_FILE)
     )
-except Exception as error:
-    st.error("Koneksi DuckDB atau pembacaan dataset Parquet gagal.")
-    st.exception(error)
+
+except Exception as exc:
+
+    st.error("Gagal menghubungkan DuckDB.")
+    st.exception(exc)
     st.stop()
 
 
-# ==========================================
-# QUERY EXECUTION
-# ==========================================
+# ============================================================
+# 4. GLOBAL METADATA
+# ============================================================
 
-def run_query(sql, params=()):
-    """Menjalankan query dan mengembalikan Pandas DataFrame."""
+def convert_to_date(value):
+
+    if isinstance(value, datetime):
+        return value.date()
+
+    if isinstance(value, date):
+        return value
+
+    return date.fromisoformat(str(value)[:10])
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def load_global_metadata():
 
     with db_lock:
-        result = con.execute(sql, list(params)).fetchdf()
 
-    if result is None:
-        raise RuntimeError("Query tidak menghasilkan DataFrame.")
+        coverage = queries.get_date_coverage(con)
 
-    return result
+        options = queries.get_filter_options(con)
 
+        validation = queries.validate_database(con)
 
-# ==========================================
-# HEADER
-# ==========================================
+    if coverage.empty or coverage.iloc[0]["tanggal_awal"] is None:
 
-st.title("📊 Job Market Analytics")
+        raise RuntimeError(
+            "Dataset tidak memiliki tanggal valid."
+        )
 
-st.markdown(
-    "Interactive Analysis of Job Postings, "
-    "Skill Demand, Companies, and Employment Characteristics."
-)
-
-st.caption(
-    "Data source: LinkedIn Job Postings Dataset | "
-    "Powered by DuckDB, Polars, and Streamlit"
-)
-
-st.divider()
+    return (
+        coverage.iloc[0].to_dict(),
+        options,
+        validation.iloc[0].to_dict()
+    )
 
 
-# ==========================================
-# DATE COVERAGE
-# ==========================================
+try:
 
-date_info = run_query("""
-    SELECT
-        MIN(first_seen) AS tanggal_awal,
-        MAX(first_seen) AS tanggal_akhir
-    FROM job_postings
-""")
+    global_coverage, filter_options, validation = (
+        load_global_metadata()
+    )
 
-if date_info.empty:
-    st.error("Informasi periode data tidak dapat diperoleh.")
+except Exception as exc:
+
+    st.error("Gagal membaca metadata dataset.")
+    st.exception(exc)
     st.stop()
 
-start_date = date_info.iloc[0]["tanggal_awal"]
-end_date = date_info.iloc[0]["tanggal_akhir"]
 
-st.info(f"Periode observasi data: {start_date} sampai {end_date}")
+min_date = convert_to_date(
+    global_coverage["tanggal_awal"]
+)
+
+max_date = convert_to_date(
+    global_coverage["tanggal_akhir"]
+)
 
 
-# ==========================================
-# SIDEBAR FILTERS
-# ==========================================
+# ============================================================
+# 5. DASHBOARD QUERY CACHE
+# ============================================================
 
-st.sidebar.title("Dashboard Filters")
+@st.cache_data(ttl=600, show_spinner=False)
+def load_dashboard_data(
+    country,
+    job_type,
+    job_level,
+    start_date,
+    end_date
+):
 
-countries = run_query("""
-    SELECT DISTINCT search_country
-    FROM job_postings
-    WHERE search_country IS NOT NULL
-    ORDER BY search_country
-""")["search_country"].tolist()
+    filters = {
+        "country": country,
+        "job_type": job_type,
+        "job_level": job_level,
+        "start_date": start_date,
+        "end_date": end_date
+    }
 
-job_types = run_query("""
-    SELECT DISTINCT job_type
-    FROM job_postings
-    WHERE job_type IS NOT NULL
-    ORDER BY job_type
-""")["job_type"].tolist()
+    with db_lock:
 
-job_levels = run_query("""
-    SELECT DISTINCT job_level
-    FROM job_postings
-    WHERE job_level IS NOT NULL
-    ORDER BY job_level
-""")["job_level"].tolist()
+        kpi = queries.get_kpis(
+            con, **filters
+        )
+
+        countries = queries.get_country_distribution(
+            con, **filters
+        )
+
+        job_types = queries.get_job_type_distribution(
+            con, **filters
+        )
+
+        job_levels = queries.get_job_level_distribution(
+            con, **filters
+        )
+
+        skills = queries.get_top_skills(
+            con,
+            limit=15,
+            **filters
+        )
+
+        companies = queries.get_top_companies(
+            con,
+            limit=10,
+            **filters
+        )
+
+        positions = queries.get_top_positions(
+            con,
+            limit=10,
+            **filters
+        )
+
+        trend = queries.get_postings_over_time(
+            con, **filters
+        )
+
+        coverage = queries.get_date_coverage(
+            con, **filters
+        )
+
+    return {
+        "kpi": kpi.iloc[0].to_dict(),
+        "countries": countries,
+        "job_types": job_types,
+        "job_levels": job_levels,
+        "skills": skills,
+        "companies": companies,
+        "positions": positions,
+        "trend": trend,
+        "coverage": coverage.iloc[0].to_dict()
+    }
+
+
+# ============================================================
+# 6. SIDEBAR FILTERS
+# ============================================================
+
+st.sidebar.markdown("## JOB MARKET ANALYTICS")
+
+st.sidebar.caption(
+    "Dashboard navigation and data filters"
+)
+
+st.sidebar.divider()
+
+st.sidebar.markdown("### Filter Analysis")
+
 
 selected_country = st.sidebar.selectbox(
-    "Search Country",
-    ["All"] + countries
+    "Country",
+    filter_options["countries"],
+    key="filter_country"
 )
 
 selected_type = st.sidebar.selectbox(
     "Job Type",
-    ["All"] + job_types
+    filter_options["job_types"],
+    key="filter_type"
 )
 
 selected_level = st.sidebar.selectbox(
     "Job Level",
-    ["All"] + job_levels
+    filter_options["job_levels"],
+    key="filter_level"
 )
 
 
-# ==========================================
-# FILTER CONDITIONS
-# ==========================================
+selected_dates = st.sidebar.date_input(
+    "First Seen Period",
+    value=(min_date, max_date),
+    min_value=min_date,
+    max_value=max_date,
+    format="YYYY-MM-DD",
+    key="filter_dates"
+)
 
-conditions = []
-params = []
 
-if selected_country != "All":
-    conditions.append("search_country = ?")
-    params.append(selected_country)
+if isinstance(selected_dates, (tuple, list)):
 
-if selected_type != "All":
-    conditions.append("job_type = ?")
-    params.append(selected_type)
+    if len(selected_dates) == 2:
 
-if selected_level != "All":
-    conditions.append("job_level = ?")
-    params.append(selected_level)
+        start_date, end_date = selected_dates
 
-where_clause = ""
+    elif len(selected_dates) == 1:
 
-if conditions:
-    where_clause = "WHERE " + " AND ".join(conditions)
+        start_date = selected_dates[0]
+        end_date = selected_dates[0]
 
-filtered_cte = f"""
-    WITH filtered_jobs AS (
-        SELECT *
-        FROM job_postings
-        {where_clause}
+    else:
+
+        start_date, end_date = min_date, max_date
+
+else:
+
+    start_date = selected_dates
+    end_date = selected_dates
+
+
+if start_date > end_date:
+
+    start_date, end_date = end_date, start_date
+
+
+st.sidebar.divider()
+
+st.sidebar.markdown("### Active Filters")
+
+st.sidebar.caption(
+    f"Country: {selected_country}"
+)
+
+st.sidebar.caption(
+    f"Job Type: {selected_type}"
+)
+
+st.sidebar.caption(
+    f"Job Level: {selected_level}"
+)
+
+st.sidebar.caption(
+    f"Period: {start_date} to {end_date}"
+)
+
+
+def reset_filters():
+
+    st.session_state["filter_country"] = "All"
+
+    st.session_state["filter_type"] = "All"
+
+    st.session_state["filter_level"] = "All"
+
+    st.session_state["filter_dates"] = (
+        min_date,
+        max_date
     )
-"""
 
 
-# ==========================================
-# KPI METRICS
-# ==========================================
-
-kpi_df = run_query(
-    filtered_cte + """
-    SELECT
-        COUNT(*) AS total_jobs,
-
-        COUNT(DISTINCT company_norm)
-        AS total_companies,
-
-        COUNT(DISTINCT search_country)
-        AS total_countries,
-
-        (
-            SELECT COUNT(DISTINCT s.skill_norm)
-            FROM job_skills s
-            INNER JOIN filtered_jobs f
-            USING(job_link)
-            WHERE s.skill_norm IS NOT NULL
-              AND TRIM(s.skill_norm) <> ''
-        ) AS total_skill_strings,
-
-        (
-            SELECT COUNT(*)
-            FROM job_skills s
-            INNER JOIN filtered_jobs f
-            USING(job_link)
-        ) AS total_skill_associations
-
-    FROM filtered_jobs
-    """,
-    tuple(params)
+st.sidebar.button(
+    "Reset All Filters",
+    use_container_width=True,
+    on_click=reset_filters
 )
 
-if kpi_df is None or kpi_df.empty:
-    st.error("Data KPI tidak berhasil diperoleh.")
-    st.stop()
+st.sidebar.divider()
 
-kpi = kpi_df.iloc[0]
+st.sidebar.caption("Data Engine: DuckDB")
+
+st.sidebar.caption("Storage: Apache Parquet")
 
 
-# ==========================================
-# MARKET OVERVIEW
-# ==========================================
+# ============================================================
+# 7. HEADER
+# ============================================================
 
-st.subheader("Market Overview")
+hero_html = (
+    '<div class="hero">'
+    '<div class="hero-label">BIG DATA ANALYTICS</div>'
+    '<div class="hero-title">'
+    'LinkedIn Job Market Intelligence'
+    '</div>'
+    '<p class="hero-description">'
+    'An analytical overview of employment trends, '
+    'in-demand skills, hiring companies, '
+    'and job market characteristics.'
+    '</p>'
+    '</div>'
+)
 
-c1, c2, c3, c4 = st.columns(4)
-
-c1.metric("Total Job Postings", f"{kpi['total_jobs']:,.0f}")
-c2.metric("Companies", f"{kpi['total_companies']:,.0f}")
-c3.metric("Countries", f"{kpi['total_countries']:,.0f}")
-c4.metric("Unique Skill Strings", f"{kpi['total_skill_strings']:,.0f}")
+st.markdown(
+    hero_html,
+    unsafe_allow_html=True
+)
 
 st.caption(
-    f"Total skill associations: "
-    f"{kpi['total_skill_associations']:,.0f}"
+    f"Dataset coverage: {min_date:%d %B %Y} – "
+    f"{max_date:%d %B %Y} | "
+    "Source: LinkedIn Job Postings Dataset"
 )
+
+
+# ============================================================
+# 8. LOAD ANALYTICS
+# ============================================================
+
+try:
+
+    with st.spinner("Loading market intelligence..."):
+
+        dashboard = load_dashboard_data(
+            selected_country,
+            selected_type,
+            selected_level,
+            start_date,
+            end_date
+        )
+
+except Exception as exc:
+
+    st.error("Gagal menjalankan analisis.")
+    st.exception(exc)
+    st.stop()
+
+
+kpi = dashboard["kpi"]
+
+total_jobs = int(
+    kpi["total_job_postings"] or 0
+)
+
+
+if total_jobs == 0:
+
+    st.warning(
+        "Tidak ada data untuk kombinasi filter yang dipilih. "
+        "Silakan ubah filter analisis."
+    )
+
+    st.stop()
+
+
+# ============================================================
+# 9. KPI COMPONENT
+# ============================================================
+
+def metric_card(label, value, detail):
+
+    card_html = (
+        '<div class="metric-card">'
+        f'<div class="metric-label">{escape(str(label))}</div>'
+        f'<div class="metric-value">{escape(str(value))}</div>'
+        f'<div class="metric-detail">{escape(str(detail))}</div>'
+        '</div>'
+    )
+
+    st.markdown(
+        card_html,
+        unsafe_allow_html=True
+    )
+
+
+st.markdown("### Market Overview")
+
+st.caption(
+    "Key indicators based on the selected filters."
+)
+
+
+k1, k2, k3, k4, k5 = st.columns(5)
+
+
+with k1:
+
+    metric_card(
+        "TOTAL JOB POSTINGS",
+        f"{total_jobs:,}",
+        "Available job listings"
+    )
+
+
+with k2:
+
+    metric_card(
+        "COMPANIES",
+        f"{int(kpi['total_companies']):,}",
+        "Unique hiring companies"
+    )
+
+
+with k3:
+
+    metric_card(
+        "COUNTRIES",
+        f"{int(kpi['total_countries']):,}",
+        "Countries represented"
+    )
+
+
+with k4:
+
+    metric_card(
+        "UNIQUE SKILLS",
+        f"{int(kpi['total_unique_skills']):,}",
+        "Normalized skill terms"
+    )
+
+
+with k5:
+
+    metric_card(
+        "SKILL ASSOCIATIONS",
+        f"{int(kpi['total_skill_associations']):,}",
+        "Job-skill relationships"
+    )
+
 
 st.divider()
 
 
-# ==========================================
-# ANALYTICAL QUERIES
-# ==========================================
+# ============================================================
+# 10. CHART DESIGN HELPER
+# ============================================================
 
-top_skills = run_query(
-    filtered_cte + """
-    SELECT
-        s.skill_norm AS skill,
-        COUNT(DISTINCT s.job_link) AS jumlah_lowongan
-    FROM job_skills s
-    INNER JOIN filtered_jobs f USING(job_link)
-    WHERE s.skill_norm IS NOT NULL
-      AND TRIM(s.skill_norm) <> ''
-    GROUP BY s.skill_norm
-    ORDER BY jumlah_lowongan DESC
-    LIMIT 15
-    """,
-    tuple(params)
+def style_chart(fig, height=380):
+
+    fig.update_layout(
+
+        template="plotly_dark",
+
+        height=height,
+
+        paper_bgcolor="rgba(0,0,0,0)",
+
+        plot_bgcolor="rgba(0,0,0,0)",
+
+        font=dict(
+            family="Segoe UI, Arial",
+            color="#CBD5E1",
+            size=12
+        ),
+
+        title=dict(
+            font=dict(
+                size=16,
+                color="#F1F5F9"
+            )
+        ),
+
+        margin=dict(
+            l=15,
+            r=15,
+            t=45,
+            b=20
+        ),
+
+        legend=dict(
+            font=dict(
+                color="#CBD5E1"
+            )
+        ),
+
+        hoverlabel=dict(
+            bgcolor="#1C2635",
+            bordercolor="#42516A",
+            font_color="#FFFFFF"
+        )
+    )
+
+    fig.update_xaxes(
+        gridcolor="#293647",
+        zeroline=False,
+        linecolor="#35445A",
+        tickfont=dict(color="#AAB7C8")
+    )
+
+    fig.update_yaxes(
+        gridcolor="#293647",
+        zeroline=False,
+        linecolor="#35445A",
+        tickfont=dict(color="#AAB7C8")
+    )
+
+    return fig
+
+
+def show_chart(fig):
+
+    st.plotly_chart(
+        fig,
+        use_container_width=True,
+        config={
+            "displayModeBar": False,
+            "responsive": True
+        }
+    )
+
+
+# ============================================================
+# 11. NAVIGATION
+# ============================================================
+
+section = st.radio(
+    "ANALYTICS SECTIONS",
+
+    [
+        "Overview",
+        "Skills Intelligence",
+        "Company Analysis",
+        "Job Characteristics",
+        "Data Quality"
+    ],
+
+    horizontal=True,
+
+    label_visibility="collapsed"
 )
 
-country_data = run_query(
-    filtered_cte + """
-    SELECT
-        search_country AS negara,
-        COUNT(*) AS jumlah_lowongan
-    FROM filtered_jobs
-    WHERE search_country IS NOT NULL
-    GROUP BY search_country
-    ORDER BY jumlah_lowongan DESC
-    """,
-    tuple(params)
-)
 
-job_type_data = run_query(
-    filtered_cte + """
-    SELECT
-        job_type AS jenis_pekerjaan,
-        COUNT(*) AS jumlah_lowongan
-    FROM filtered_jobs
-    WHERE job_type IS NOT NULL
-    GROUP BY job_type
-    ORDER BY jumlah_lowongan DESC
-    """,
-    tuple(params)
-)
+# ============================================================
+# 12. OVERVIEW
+# ============================================================
 
-company_data = run_query(
-    filtered_cte + """
-    SELECT
-        MIN(company) AS perusahaan,
-        COUNT(*) AS jumlah_lowongan
-    FROM filtered_jobs
-    WHERE company_norm IS NOT NULL
-      AND TRIM(company_norm) <> ''
-    GROUP BY company_norm
-    ORDER BY jumlah_lowongan DESC
-    LIMIT 10
-    """,
-    tuple(params)
-)
+if section == "Overview":
 
-position_data = run_query(
-    filtered_cte + """
-    SELECT
-        MIN(job_title) AS posisi,
-        COUNT(*) AS jumlah_lowongan
-    FROM filtered_jobs
-    WHERE job_title_norm IS NOT NULL
-      AND TRIM(job_title_norm) <> ''
-    GROUP BY job_title_norm
-    ORDER BY jumlah_lowongan DESC
-    LIMIT 10
-    """,
-    tuple(params)
-)
+    st.markdown("### Employment Market Overview")
+
+    st.caption(
+        "Distribution of job opportunities across countries, "
+        "employment types, and seniority levels."
+    )
+
+    left, right = st.columns(2)
 
 
-# ==========================================
-# DASHBOARD TABS
-# ==========================================
+    # COUNTRY DISTRIBUTION
 
-tab1, tab2, tab3, tab4 = st.tabs([
-    "Overview",
-    "Skills Analysis",
-    "Company Analysis",
-    "Job Characteristics"
-])
+    with left:
+
+        with st.container(border=True):
+
+            st.markdown("#### Job Postings by Country")
+
+            df = dashboard["countries"]
+
+            if not df.empty:
+
+                fig = px.bar(
+                    df.sort_values(
+                        "jumlah_lowongan",
+                        ascending=True
+                    ),
+
+                    x="jumlah_lowongan",
+
+                    y="negara",
+
+                    orientation="h",
+
+                    color_discrete_sequence=[PRIMARY],
+
+                    labels={
+                        "jumlah_lowongan": "Job Postings",
+                        "negara": "Country"
+                    }
+                )
+
+                fig.update_layout(
+                    showlegend=False,
+                    xaxis_title=None,
+                    yaxis_title=None
+                )
+
+                show_chart(
+                    style_chart(fig, 360)
+                )
+
+            else:
+
+                st.info("No country data available.")
 
 
-# ==========================================
-# TAB 1 - OVERVIEW
-# ==========================================
+    # EMPLOYMENT TYPE
 
-with tab1:
-    st.subheader("Geographic Distribution")
+    with right:
 
-    col1, col2 = st.columns(2)
+        with st.container(border=True):
 
-    with col1:
-        if not country_data.empty:
+            st.markdown("#### Employment Type Composition")
+
+            df = dashboard["job_types"]
+
+            if not df.empty:
+
+                fig = px.pie(
+                    df,
+
+                    names="jenis_pekerjaan",
+
+                    values="jumlah_lowongan",
+
+                    hole=0.62,
+
+                    color_discrete_sequence=PALETTE
+                )
+
+                fig.update_traces(
+                    textposition="inside",
+                    textinfo="percent+label",
+
+                    marker=dict(
+                        line=dict(
+                            color="#151E2B",
+                            width=3
+                        )
+                    )
+                )
+
+                show_chart(
+                    style_chart(fig, 360)
+                )
+
+            else:
+
+                st.info("No job type data available.")
+
+
+    left, right = st.columns(2)
+
+
+    # JOB LEVEL
+
+    with left:
+
+        with st.container(border=True):
+
+            st.markdown("#### Job Seniority Distribution")
+
+            df = dashboard["job_levels"]
+
+            if not df.empty:
+
+                fig = px.bar(
+                    df.sort_values(
+                        "jumlah_lowongan",
+                        ascending=True
+                    ),
+
+                    x="jumlah_lowongan",
+
+                    y="tingkat_pekerjaan",
+
+                    orientation="h",
+
+                    color_discrete_sequence=[SECONDARY],
+
+                    labels={
+                        "jumlah_lowongan": "Job Postings",
+                        "tingkat_pekerjaan": "Job Level"
+                    }
+                )
+
+                fig.update_layout(
+                    showlegend=False,
+                    xaxis_title=None,
+                    yaxis_title=None
+                )
+
+                show_chart(
+                    style_chart(fig, 340)
+                )
+
+            else:
+
+                st.info("No seniority data available.")
+
+
+    # JOB POSTING TREND
+
+    with right:
+
+        with st.container(border=True):
+
+            st.markdown("#### Job Posting Trend")
+
+            df = dashboard["trend"]
+
+            if not df.empty:
+
+                fig = px.line(
+                    df,
+
+                    x="tanggal",
+
+                    y="jumlah_lowongan",
+
+                    markers=True,
+
+                    color_discrete_sequence=[PRIMARY],
+
+                    labels={
+                        "tanggal": "First Seen Date",
+                        "jumlah_lowongan": "Job Postings"
+                    }
+                )
+
+                fig.update_traces(
+                    line=dict(width=2.5),
+                    marker=dict(size=7)
+                )
+
+                fig.update_layout(
+                    xaxis_title=None,
+                    yaxis_title=None,
+                    showlegend=False
+                )
+
+                show_chart(
+                    style_chart(fig, 340)
+                )
+
+            else:
+
+                st.info("No trend data available.")
+
+
+# ============================================================
+# 13. SKILLS INTELLIGENCE
+# ============================================================
+
+elif section == "Skills Intelligence":
+
+    st.markdown("### Skills Intelligence")
+
+    st.caption(
+        "Identifying the most frequently requested skills "
+        "across job postings."
+    )
+
+    df = dashboard["skills"]
+
+    if not df.empty:
+
+        with st.container(border=True):
+
+            st.markdown("#### Most In-Demand Skills")
+
             fig = px.bar(
-                country_data,
+                df.sort_values(
+                    "jumlah_lowongan",
+                    ascending=True
+                ),
+
                 x="jumlah_lowongan",
-                y="negara",
+
+                y="skill",
+
                 orientation="h",
-                title="Job Postings by Country",
+
+                color_discrete_sequence=[PRIMARY],
+
+                hover_data={
+                    "persentase_lowongan": ":.2f"
+                },
+
                 labels={
                     "jumlah_lowongan": "Job Postings",
-                    "negara": "Country"
-                },
-                template="plotly_white"
+                    "skill": "Skill",
+                    "persentase_lowongan": "Job Coverage (%)"
+                }
             )
 
             fig.update_layout(
-                yaxis={"categoryorder": "total ascending"}
+                showlegend=False,
+                xaxis_title=None,
+                yaxis_title=None
             )
 
-            st.plotly_chart(fig, use_container_width=True)
-        else:
-            st.info("No country data available for this filter.")
-
-    with col2:
-        if not job_type_data.empty:
-            fig = px.pie(
-                job_type_data,
-                names="jenis_pekerjaan",
-                values="jumlah_lowongan",
-                hole=0.55,
-                title="Employment Type Distribution",
-                template="plotly_white"
+            show_chart(
+                style_chart(fig, 520)
             )
 
-            st.plotly_chart(fig, use_container_width=True)
+
+        st.markdown("#### Skills Ranking")
+
+        display_df = df.rename(
+            columns={
+                "skill": "Skill",
+                "jumlah_lowongan": "Job Postings",
+                "persentase_lowongan": "Job Coverage (%)"
+            }
+        )
+
+        st.dataframe(
+            display_df,
+
+            use_container_width=True,
+
+            hide_index=True,
+
+            column_config={
+                "Job Postings": st.column_config.NumberColumn(
+                    format="%d"
+                ),
+
+                "Job Coverage (%)": st.column_config.NumberColumn(
+                    format="%.2f%%"
+                )
+            }
+        )
+
+        st.caption(
+            "A job posting may require multiple skills. "
+            "Therefore, skill percentages are not expected "
+            "to sum to 100%. Similar terms have not necessarily "
+            "been merged into one semantic category."
+        )
+
+    else:
+
+        st.info("No skill information available.")
+
+
+# ============================================================
+# 14. COMPANY ANALYSIS
+# ============================================================
+
+elif section == "Company Analysis":
+
+    st.markdown("### Company Landscape")
+
+    st.caption(
+        "Companies with the highest number of job postings."
+    )
+
+    df = dashboard["companies"]
+
+    if not df.empty:
+
+        with st.container(border=True):
+
+            st.markdown("#### Top Hiring Companies")
+
+            fig = px.bar(
+                df.sort_values(
+                    "jumlah_lowongan",
+                    ascending=True
+                ),
+
+                x="jumlah_lowongan",
+
+                y="perusahaan",
+
+                orientation="h",
+
+                color_discrete_sequence=[SECONDARY],
+
+                labels={
+                    "jumlah_lowongan": "Job Postings",
+                    "perusahaan": "Company"
+                }
+            )
+
+            fig.update_layout(
+                showlegend=False,
+                xaxis_title=None,
+                yaxis_title=None
+            )
+
+            show_chart(
+                style_chart(fig, 480)
+            )
+
+
+        st.markdown("#### Company Ranking")
+
+        st.dataframe(
+            df.rename(
+                columns={
+                    "perusahaan": "Company",
+                    "jumlah_lowongan": "Job Postings"
+                }
+            ),
+
+            use_container_width=True,
+
+            hide_index=True
+        )
+
+    else:
+
+        st.info("No company information available.")
+
+
+# ============================================================
+# 15. JOB CHARACTERISTICS
+# ============================================================
+
+elif section == "Job Characteristics":
+
+    st.markdown("### Job Characteristics")
+
+    st.caption(
+        "Detailed analysis of employment categories, "
+        "seniority levels, and popular job positions."
+    )
+
+    left, right = st.columns(2)
+
+
+    # EMPLOYMENT TYPE
+
+    with left:
+
+        with st.container(border=True):
+
+            st.markdown("#### Employment Type")
+
+            df = dashboard["job_types"]
+
+            if not df.empty:
+
+                fig = px.bar(
+                    df.sort_values(
+                        "jumlah_lowongan",
+                        ascending=True
+                    ),
+
+                    x="jumlah_lowongan",
+
+                    y="jenis_pekerjaan",
+
+                    orientation="h",
+
+                    color_discrete_sequence=[PRIMARY],
+
+                    labels={
+                        "jumlah_lowongan": "Job Postings",
+                        "jenis_pekerjaan": "Job Type"
+                    }
+                )
+
+                fig.update_layout(
+                    showlegend=False,
+                    xaxis_title=None,
+                    yaxis_title=None
+                )
+
+                show_chart(
+                    style_chart(fig, 330)
+                )
+
+            else:
+
+                st.info("No employment type data available.")
+
+
+    # JOB SENIORITY
+
+    with right:
+
+        with st.container(border=True):
+
+            st.markdown("#### Job Seniority")
+
+            df = dashboard["job_levels"]
+
+            if not df.empty:
+
+                fig = px.bar(
+                    df.sort_values(
+                        "jumlah_lowongan",
+                        ascending=True
+                    ),
+
+                    x="jumlah_lowongan",
+
+                    y="tingkat_pekerjaan",
+
+                    orientation="h",
+
+                    color_discrete_sequence=[SECONDARY],
+
+                    labels={
+                        "jumlah_lowongan": "Job Postings",
+                        "tingkat_pekerjaan": "Job Level"
+                    }
+                )
+
+                fig.update_layout(
+                    showlegend=False,
+                    xaxis_title=None,
+                    yaxis_title=None
+                )
+
+                show_chart(
+                    style_chart(fig, 330)
+                )
+
+            else:
+
+                st.info("No job level data available.")
+
+
+    # JOB POSITIONS
+
+    st.markdown("#### Most Common Job Positions")
+
+    df = dashboard["positions"]
+
+    if not df.empty:
+
+        with st.container(border=True):
+
+            fig = px.bar(
+                df.sort_values(
+                    "jumlah_lowongan",
+                    ascending=True
+                ),
+
+                x="jumlah_lowongan",
+
+                y="posisi",
+
+                orientation="h",
+
+                color_discrete_sequence=["#A78BFA"],
+
+                labels={
+                    "jumlah_lowongan": "Job Postings",
+                    "posisi": "Position"
+                }
+            )
+
+            fig.update_layout(
+                showlegend=False,
+                xaxis_title=None,
+                yaxis_title=None
+            )
+
+            show_chart(
+                style_chart(fig, 480)
+            )
+
+
+        st.dataframe(
+            df.rename(
+                columns={
+                    "posisi": "Position",
+                    "jumlah_lowongan": "Job Postings"
+                }
+            ),
+
+            use_container_width=True,
+
+            hide_index=True
+        )
+
+    else:
+
+        st.info("No position information available.")
+
+
+# ============================================================
+# 16. DATA QUALITY
+# ============================================================
+
+elif section == "Data Quality":
+
+    st.markdown("### Data Quality & Validation")
+
+    st.caption(
+        "Dataset integrity and structural validation."
+    )
+
+    total_postings = int(
+        validation["total_job_postings"]
+    )
+
+    unique_links = int(
+        validation["unique_job_links"]
+    )
+
+    total_associations = int(
+        validation["total_skill_associations"]
+    )
+
+    unique_skills = int(
+        validation["total_unique_skills"]
+    )
+
+    difference = total_postings - unique_links
+
+
+    q1, q2, q3, q4 = st.columns(4)
+
+
+    with q1:
+
+        metric_card(
+            "TOTAL POSTINGS",
+            f"{total_postings:,}",
+            "Records in postings"
+        )
+
+
+    with q2:
+
+        metric_card(
+            "UNIQUE JOB LINKS",
+            f"{unique_links:,}",
+            "Distinct job identifiers"
+        )
+
+
+    with q3:
+
+        metric_card(
+            "SKILL ASSOCIATIONS",
+            f"{total_associations:,}",
+            "Job-skill relationships"
+        )
+
+
+    with q4:
+
+        metric_card(
+            "UNIQUE SKILLS",
+            f"{unique_skills:,}",
+            "Normalized skill terms"
+        )
+
+
+    st.markdown("#### Database Integrity")
+
+    with st.container(border=True):
+
+        if difference == 0:
+
+            st.success(
+                "Job posting count matches the number "
+                "of unique job links."
+            )
+
         else:
-            st.info("No employment type data available for this filter.")
+
+            st.warning(
+                f"Difference detected: {difference:,} "
+                "between posting records and unique job links. "
+                "Further investigation is recommended."
+            )
 
 
-# ==========================================
-# TAB 2 - SKILLS ANALYSIS
-# ==========================================
+        quality_data = [
 
-with tab2:
-    st.subheader("Most Demanded Skills")
-
-    if not top_skills.empty:
-        fig = px.bar(
-            top_skills.sort_values("jumlah_lowongan"),
-            x="jumlah_lowongan",
-            y="skill",
-            orientation="h",
-            title="Top 15 Skills by Job Demand",
-            labels={
-                "jumlah_lowongan": "Number of Job Postings",
-                "skill": "Skill"
+            {
+                "Validation": "Total Job Postings",
+                "Result": f"{total_postings:,}"
             },
-            template="plotly_white"
-        )
 
-        st.plotly_chart(fig, use_container_width=True)
+            {
+                "Validation": "Unique Job Links",
+                "Result": f"{unique_links:,}"
+            },
+
+            {
+                "Validation": "Difference",
+                "Result": f"{difference:,}"
+            },
+
+            {
+                "Validation": "Total Skill Associations",
+                "Result": f"{total_associations:,}"
+            },
+
+            {
+                "Validation": "Unique Skills",
+                "Result": f"{unique_skills:,}"
+            }
+
+        ]
+
 
         st.dataframe(
-            top_skills,
+            quality_data,
+
             use_container_width=True,
+
             hide_index=True
         )
-    else:
-        st.info("No skill data available for this filter.")
 
 
-# ==========================================
-# TAB 3 - COMPANY ANALYSIS
-# ==========================================
+    st.markdown("#### Dataset Information")
 
-with tab3:
-    st.subheader("Top Recruiting Companies")
+    info1, info2 = st.columns(2)
 
-    if not company_data.empty:
-        fig = px.bar(
-            company_data.sort_values("jumlah_lowongan"),
-            x="jumlah_lowongan",
-            y="perusahaan",
-            orientation="h",
-            title="Top 10 Companies by Job Postings",
-            labels={
-                "jumlah_lowongan": "Job Postings",
-                "perusahaan": "Company"
-            },
-            template="plotly_white"
+
+    with info1:
+
+        st.write("**Storage Format**")
+        st.write("Apache Parquet")
+
+        st.write("**Query Engine**")
+        st.write("DuckDB")
+
+
+    with info2:
+
+        st.write("**Processing Framework**")
+        st.write("Polars")
+
+        st.write("**Date Coverage**")
+
+        st.write(
+            f"{min_date:%d %B %Y} – {max_date:%d %B %Y}"
         )
 
-        st.plotly_chart(fig, use_container_width=True)
 
-        st.dataframe(
-            company_data,
-            use_container_width=True,
-            hide_index=True
-        )
-    else:
-        st.info("No company data available for this filter.")
-
-
-# ==========================================
-# TAB 4 - JOB CHARACTERISTICS
-# ==========================================
-
-with tab4:
-    st.subheader("Job Position Analysis")
-
-    if not position_data.empty:
-        fig = px.bar(
-            position_data.sort_values("jumlah_lowongan"),
-            x="jumlah_lowongan",
-            y="posisi",
-            orientation="h",
-            title="Top 10 Job Positions",
-            labels={
-                "jumlah_lowongan": "Job Postings",
-                "posisi": "Position"
-            },
-            template="plotly_white"
-        )
-
-        st.plotly_chart(fig, use_container_width=True)
-
-        st.dataframe(
-            position_data,
-            use_container_width=True,
-            hide_index=True
-        )
-    else:
-        st.info("No job position data available for this filter.")
-
-
-# ==========================================
-# FOOTER
-# ==========================================
+# ============================================================
+# 17. FOOTER
+# ============================================================
 
 st.divider()
 
-st.caption(
-    "Job Market Analytics | "
-    "Big Data Product Project | "
-    "Powered by Streamlit, DuckDB, and Plotly"
+footer_html = (
+    '<div class="footer">'
+    'LinkedIn Job Market Analytics<br>'
+    'Big Data Analytics Project<br>'
+    'Data Processing: Polars | '
+    'Query Engine: DuckDB | '
+    'Visualization: Streamlit & Plotly'
+    '</div>'
+)
+
+st.markdown(
+    footer_html,
+    unsafe_allow_html=True
 )
