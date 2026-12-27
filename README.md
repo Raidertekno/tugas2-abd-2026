@@ -11,7 +11,7 @@
 
 **Dashboard Interaktif Streamlit**
 
-🔗 **Link Aplikasi Streamlit:**
+🔗 **https://tugas2-abd-2026-hybjuknfmhafj8zyx4lsqn.streamlit.app/**
 
 > **[TEMPELKAN LINK STREAMLIT DI SINI]**
 
