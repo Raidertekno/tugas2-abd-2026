@@ -373,11 +373,11 @@ Beberapa hal perlu diperhatikan dalam menginterpretasikan hasil analisis:
 
 ## 13. Anggota Kelompok
 
-| No | Nama Lengkap | NIM | Akun GitHub |
-|:--:|--------------|-----|-------------|
-| 1 | M. Raihan Abdi | 202310370311474 | reyboy11 | Preprocessing data, pengembangan query, dashboard, dan deployment |
-| 2 | Adriansyah Pratama | 202310370311481 |Raidertekno | Eksplorasi data, visualisasi, dan interpretasi hasil analisis |
-| 3 | Zaky Fauzan A | 202310370311470 | zakyyfauzan | Dokumentasi proyek dan pendukung analisis |
+| No | Nama Lengkap | NIM | Akun GitHub | Kontribusi |
+|:--:|--------------|-----|-------------|------------|
+| 1 | M. Raihan Abdi | 202310370311474 | [reyboy11](https://github.com/reyboy11) | Preprocessing data, pengembangan query, dashboard, dan deployment |
+| 2 | Adriansyah Pratama | 202310370311481 | [Raidertekno](https://github.com/Raidertekno) | Eksplorasi data, visualisasi, dan interpretasi hasil analisis |
+| 3 | Zaky Fauzan A | 202310370311470 | [zakyyfauzan](https://github.com/zakyyfauzan) | Dokumentasi proyek dan pendukung analisis |
 
 
 ## 14. Penutup
