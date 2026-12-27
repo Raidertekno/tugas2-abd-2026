@@ -13,8 +13,6 @@
 
 🔗 **https://tugas2-abd-2026-hybjuknfmhafj8zyx4lsqn.streamlit.app/**
 
-> **[TEMPELKAN LINK STREAMLIT DI SINI]**
-
 **Repository GitHub:**
 
 https://github.com/UMM-GURU/tugas2-abd-2026
