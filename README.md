@@ -357,7 +357,7 @@ Aplikasi dikembangkan menggunakan Streamlit dan dipublikasikan melalui Streamlit
 
 **Link Dashboard Publik:**
 
-> **[TEMPELKAN LINK STREAMLIT DI SINI]**
+> **[https://tugas2-abd-2026-hybjuknfmhafj8zyx4lsqn.streamlit.app/]**
 
 Melalui dashboard tersebut, pengguna dapat mengakses visualisasi dan hasil analisis tanpa perlu menjalankan kode program secara langsung di komputer masing-masing.
 
