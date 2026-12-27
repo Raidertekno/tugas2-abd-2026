@@ -357,7 +357,7 @@ Aplikasi dikembangkan menggunakan Streamlit dan dipublikasikan melalui Streamlit
 
 **Link Dashboard Publik:**
 
-> **[TEMPELKAN LINK STREAMLIT DI SINI]**
+> **https://tugas2-abd-2026-hybjuknfmhafj8zyx4lsqn.streamlit.app/**
 
 Melalui dashboard tersebut, pengguna dapat mengakses visualisasi dan hasil analisis tanpa perlu menjalankan kode program secara langsung di komputer masing-masing.
 
@@ -375,7 +375,7 @@ Beberapa hal perlu diperhatikan dalam menginterpretasikan hasil analisis:
 
 | No. | Nama Anggota | Kontribusi |
 |---|---|---|
-| 1 | [Nama Anggota 1] | Preprocessing data, pengembangan query, dashboard, dan deployment |
+| 1 | M.Raihan | Preprocessing data, pengembangan query, dashboard, dan deployment |
 | 2 | [Nama Anggota 2] | Eksplorasi data, visualisasi, dan interpretasi hasil analisis |
 | 3 | [Nama Anggota 3] | Dokumentasi proyek dan pendukung analisis |
 
