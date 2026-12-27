@@ -8,7 +8,12 @@ Big Data Analytics Project
 from datetime import date, datetime
 from pathlib import Path
 from html import escape
+import json
+import os
+import shutil
+import tempfile
 import threading
+from urllib.request import Request, urlopen
 
 import duckdb
 import plotly.express as px
@@ -33,6 +38,12 @@ DATA_DIR = ROOT / "data" / "processed"
 
 POSTINGS_FILE = DATA_DIR / "linkedin_job_postings_cleaned.parquet"
 SKILLS_FILE = DATA_DIR / "job_skills_cleaned.parquet"
+
+# Nama file harus sama persis dengan nama asset pada GitHub Release.
+DATASET_FILENAMES = (
+    "linkedin_job_postings_cleaned.parquet",
+    "job_skills_cleaned.parquet",
+)
 
 PRIMARY = "#4C8DFF"
 SECONDARY = "#2FB7A3"
@@ -308,30 +319,268 @@ hr {
 
 
 # ============================================================
-# 3. DATABASE CONNECTION
+# 3. DATASET LOADER & DATABASE CONNECTION
 # ============================================================
 
-missing_files = [
-    str(path)
-    for path in [POSTINGS_FILE, SKILLS_FILE]
-    if not path.exists()
-]
+def get_github_release_settings():
+    """
+    Read GitHub Release configuration.
 
-if missing_files:
+    Local Parquet files are used first. GitHub Release is only required
+    when one or both local files are missing.
+    """
+    release_api = os.getenv("GITHUB_RELEASE_API", "").strip()
+    github_token = os.getenv("GITHUB_TOKEN", "").strip()
 
-    st.error("Dataset Parquet tidak ditemukan.")
+    # Streamlit Cloud secrets are optional. Local execution still works
+    # without a secrets.toml file when both Parquet files exist locally.
+    try:
+        release_api = st.secrets.get(
+            "GITHUB_RELEASE_API",
+            release_api
+        ).strip()
 
-    for file in missing_files:
-        st.code(file)
+        github_token = st.secrets.get(
+            "GITHUB_TOKEN",
+            github_token
+        ).strip()
+    except Exception:
+        pass
 
+    return release_api, github_token
+
+
+@st.cache_resource(show_spinner="Preparing Parquet datasets...")
+def resolve_dataset_files():
+    """
+    Find Parquet files locally or download missing files from GitHub Release.
+
+    Downloaded files are stored in the operating system's temporary
+    directory and reused on subsequent Streamlit reruns.
+    """
+    resolved_paths = {}
+
+    # --------------------------------------------------------
+    # A. USE LOCAL DATASETS WHEN AVAILABLE
+    # --------------------------------------------------------
+    for filename in DATASET_FILENAMES:
+        local_path = DATA_DIR / filename
+
+        if local_path.is_file() and local_path.stat().st_size > 0:
+            resolved_paths[filename] = local_path.resolve()
+
+    if len(resolved_paths) == len(DATASET_FILENAMES):
+        return tuple(
+            str(resolved_paths[name])
+            for name in DATASET_FILENAMES
+        )
+
+    # --------------------------------------------------------
+    # B. GET RELEASE CONFIGURATION
+    # --------------------------------------------------------
+    release_api, github_token = get_github_release_settings()
+
+    if not release_api:
+        missing_local = [
+            name for name in DATASET_FILENAMES
+            if name not in resolved_paths
+        ]
+        raise RuntimeError(
+            "Dataset Parquet tidak ditemukan di folder lokal dan "
+            "GITHUB_RELEASE_API belum dikonfigurasi. "
+            "Tambahkan GITHUB_RELEASE_API pada Streamlit Cloud > "
+            "App settings > Secrets. File yang belum tersedia: "
+            + ", ".join(missing_local)
+        )
+
+    # --------------------------------------------------------
+    # C. PREPARE TEMPORARY CACHE
+    # --------------------------------------------------------
+    cache_root = (
+        Path(tempfile.gettempdir())
+        / "linkedin_job_market_analytics"
+    )
+    cache_root.mkdir(parents=True, exist_ok=True)
+
+    api_headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "LinkedIn-Job-Market-Analytics",
+    }
+
+    if github_token:
+        api_headers["Authorization"] = f"Bearer {github_token}"
+
+    api_request = Request(
+        release_api,
+        headers=api_headers,
+    )
+
+    # --------------------------------------------------------
+    # D. READ RELEASE METADATA
+    # --------------------------------------------------------
+    try:
+        with urlopen(api_request, timeout=30) as response:
+            release = json.loads(
+                response.read().decode("utf-8")
+            )
+    except Exception as exc:
+        raise RuntimeError(
+            "Gagal membaca GitHub Release. Periksa URL release, "
+            "tag, akses repository, dan konfigurasi token bila "
+            f"repository bersifat private. Detail: {exc}"
+        ) from exc
+
+    assets = {
+        asset.get("name"): asset
+        for asset in release.get("assets", [])
+        if asset.get("name")
+    }
+
+    missing_assets = [
+        filename
+        for filename in DATASET_FILENAMES
+        if filename not in resolved_paths and filename not in assets
+    ]
+
+    if missing_assets:
+        available_assets = ", ".join(sorted(assets)) or "(belum ada asset)"
+        raise RuntimeError(
+            "File dataset belum ditemukan pada GitHub Release. "
+            "Unggah file dengan nama yang sama persis: "
+            + ", ".join(missing_assets)
+            + ". Asset yang tersedia saat ini: "
+            + available_assets
+        )
+
+    # Use release ID and asset ID to avoid reusing stale files if an
+    # asset is replaced while keeping the same release tag.
+    release_id = str(release.get("id", "release")).replace("/", "_")
+    cache_dir = cache_root / release_id
+    cache_dir.mkdir(parents=True, exist_ok=True)
+
+    # --------------------------------------------------------
+    # E. DOWNLOAD ONLY MISSING LOCAL FILES
+    # --------------------------------------------------------
+    for filename in DATASET_FILENAMES:
+        if filename in resolved_paths:
+            continue
+
+        asset = assets[filename]
+        expected_size = int(asset.get("size") or 0)
+        asset_id = str(asset.get("id", "asset"))
+        destination = cache_dir / f"{asset_id}_{filename}"
+
+        # Reuse a completed download if the expected size matches.
+        if (
+            destination.is_file()
+            and destination.stat().st_size > 0
+            and (
+                expected_size == 0
+                or destination.stat().st_size == expected_size
+            )
+        ):
+            resolved_paths[filename] = destination.resolve()
+            continue
+
+        download_url = asset.get("browser_download_url")
+        if not download_url:
+            raise RuntimeError(
+                f"URL unduhan untuk {filename} tidak tersedia."
+            )
+
+        temporary_file = destination.with_name(
+            destination.name + ".part"
+        )
+
+        download_headers = {
+            "User-Agent": "LinkedIn-Job-Market-Analytics",
+        }
+        if github_token:
+            download_headers["Authorization"] = f"Bearer {github_token}"
+
+        download_request = Request(
+            download_url,
+            headers=download_headers,
+        )
+
+        try:
+            with urlopen(download_request, timeout=600) as response:
+                with temporary_file.open("wb") as output:
+                    shutil.copyfileobj(
+                        response,
+                        output,
+                        length=1024 * 1024,
+                    )
+
+            actual_size = temporary_file.stat().st_size
+
+            if actual_size <= 0:
+                raise RuntimeError(
+                    f"File {filename} yang diunduh kosong."
+                )
+
+            if expected_size > 0 and actual_size != expected_size:
+                raise RuntimeError(
+                    f"Ukuran {filename} tidak sesuai. "
+                    f"Seharusnya {expected_size} byte, "
+                    f"tetapi diterima {actual_size} byte."
+                )
+
+            # Atomic replacement prevents Streamlit from using a
+            # partially downloaded Parquet file.
+            temporary_file.replace(destination)
+
+        except Exception as exc:
+            if temporary_file.exists():
+                temporary_file.unlink()
+
+            raise RuntimeError(
+                f"Gagal mengunduh {filename}. Detail: {exc}"
+            ) from exc
+
+        resolved_paths[filename] = destination.resolve()
+
+    return tuple(
+        str(resolved_paths[name])
+        for name in DATASET_FILENAMES
+    )
+
+
+# ------------------------------------------------------------
+# F. RESOLVE DATASET PATHS
+# ------------------------------------------------------------
+try:
+    POSTINGS_PATH, SKILLS_PATH = resolve_dataset_files()
+    POSTINGS_FILE = Path(POSTINGS_PATH)
+    SKILLS_FILE = Path(SKILLS_PATH)
+
+except Exception as exc:
+    st.error("Dataset Parquet tidak dapat dimuat.")
+    st.code(str(exc))
+    st.info(
+        "Untuk penggunaan lokal, letakkan kedua file Parquet di "
+        "folder data/processed/. Untuk deployment cloud, unggah "
+        "kedua file sebagai Release Assets di GitHub, lalu isi "
+        "GITHUB_RELEASE_API pada Streamlit Cloud > App settings > Secrets."
+    )
     st.stop()
 
 
+# ------------------------------------------------------------
+# G. DUCKDB CONNECTION
+# ------------------------------------------------------------
 @st.cache_resource(show_spinner="Connecting to DuckDB...")
-def get_connection(postings_path, skills_path):
-
+def get_connection(
+    postings_path,
+    skills_path,
+    postings_size,
+    skills_size,
+    postings_modified,
+    skills_modified,
+):
+    """Create one reusable DuckDB connection with Parquet views."""
     con = duckdb.connect(":memory:")
-
     con.execute("SET preserve_insertion_order = false")
 
     postings_path = (
@@ -340,7 +589,6 @@ def get_connection(postings_path, skills_path):
         .as_posix()
         .replace("'", "''")
     )
-
     skills_path = (
         Path(skills_path)
         .resolve()
@@ -348,32 +596,41 @@ def get_connection(postings_path, skills_path):
         .replace("'", "''")
     )
 
-    con.execute(f"""
-        CREATE VIEW job_postings AS
-        SELECT *
-        FROM read_parquet('{postings_path}')
-    """)
+    try:
+        con.execute(f"""
+            CREATE VIEW job_postings AS
+            SELECT *
+            FROM read_parquet('{postings_path}')
+        """)
 
-    con.execute(f"""
-        CREATE VIEW job_skills AS
-        SELECT *
-        FROM read_parquet('{skills_path}')
-    """)
+        con.execute(f"""
+            CREATE VIEW job_skills AS
+            SELECT *
+            FROM read_parquet('{skills_path}')
+        """)
+    except Exception:
+        con.close()
+        raise
 
     return con, threading.RLock()
 
 
 try:
+    postings_stat = POSTINGS_FILE.stat()
+    skills_stat = SKILLS_FILE.stat()
 
     con, db_lock = get_connection(
         str(POSTINGS_FILE),
-        str(SKILLS_FILE)
+        str(SKILLS_FILE),
+        postings_stat.st_size,
+        skills_stat.st_size,
+        postings_stat.st_mtime_ns,
+        skills_stat.st_mtime_ns,
     )
 
 except Exception as exc:
-
-    st.error("Gagal menghubungkan DuckDB.")
-    st.exception(exc)
+    st.error("Gagal menghubungkan DuckDB atau membaca file Parquet.")
+    st.code(str(exc))
     st.stop()
 
 
