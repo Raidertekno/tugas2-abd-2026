@@ -13,7 +13,7 @@
 
 🔗 **Link Aplikasi Streamlit:**
 
-> **[TEMPELKAN LINK STREAMLIT DI SINI]**
+> **[https://tugas2-abd-2026-hybjuknfmhafj8zyx4lsqn.streamlit.app/]**
 
 **Repository GitHub:**
 
